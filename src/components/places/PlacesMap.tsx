@@ -291,7 +291,7 @@ export function PlacesMap({ places }: { places: Place[] }) {
                   className="grid size-6 -translate-1/2 cursor-pointer place-items-center rounded-full focus-visible:outline-2 focus-visible:outline-brand-500"
                 >
                   <span
-                    className={`block size-2.5 rounded-full border-[1.5px] border-page-bg transition-colors duration-200 ${isActive ? "bg-gray-900" : "bg-brand-500"}`}
+                    className={`block size-3 rounded-full border-2 border-page-bg transition-colors duration-200 ${isActive ? "bg-gray-900" : "bg-brand-500"}`}
                   />
                 </button>
                 <span
@@ -331,7 +331,10 @@ export function PlacesMap({ places }: { places: Place[] }) {
         {showCard && (
           <div
             style={{ "--x": `${activeAt[0]}%`, "--y": `${activeAt[1]}%` } as CSSProperties}
-            className={`z-30 mt-3 w-full sm:absolute sm:mt-0 sm:w-66 sm:top-[max(0px,calc(var(--y)-28px))] ${
+            className={`z-30 mt-3 w-full sm:absolute sm:mt-0 sm:w-66 ${
+              // Open toward the roomier side, so the card stays on screen wherever the dot is.
+              activeAt[1] > 50 ? "sm:bottom-[max(0px,calc(100%-var(--y)-28px))]" : "sm:top-[max(0px,calc(var(--y)-28px))]"
+            } ${
               activeAt[0] > 55 ? "sm:right-[calc(100%-var(--x)+18px)]" : "sm:left-[calc(var(--x)+18px)]"
             } ${pinned ? "" : "pointer-events-none max-sm:hidden"}`}
           >

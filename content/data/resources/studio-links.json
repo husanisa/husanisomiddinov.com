@@ -16,7 +16,7 @@
   },
   {
     "name": "Places",
-    "description": "A globe of everywhere I've been",
+    "description": "A map of everywhere I've been",
     "url": "/places",
     "devOnly": true
   },

@@ -2,7 +2,7 @@
 //
 // The place card shows one photo in a ~220px square, so a 640px long edge stays
 // crisp even on retina while keeping files small. Photos straight from a phone are
-// 2-10x that, which is the whole reason the globe's cards felt slow to load.
+// 2-10x that, which is what made the place cards slow to load.
 //
 // Idempotent: images already within the target are left untouched, so re-running
 // after dropping in new photos only touches the new, oversized ones.

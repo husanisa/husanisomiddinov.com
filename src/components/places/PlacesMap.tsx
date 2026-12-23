@@ -33,6 +33,8 @@ const DRAG_SLOP = 4;
 const FLY_MS = 600;
 /** Each +/- press multiplies or divides the zoom by this. */
 const ZOOM_STEP = 1.6;
+/** Scale on d3-zoom's wheel curve. Below 1 makes ⌘ scroll and pinch zoom slower. */
+const WHEEL_SPEED = 0.5;
 
 interface View {
   k: number;
@@ -59,6 +61,9 @@ function zoomAround(view: View, k: number, px: number, py: number): View {
   return clamp({ k: zoom, x: px - (px - view.x) * ratio, y: py - (py - view.y) * ratio });
 }
 
+/** Rounded so the server and the browser print identical digits (no hydration mismatch). */
+const round = (n: number) => Math.round(n * 1000) / 1000;
+
 /** Safari's trackpad pinch. Not in TypeScript's DOM types. */
 interface GestureEvent extends UIEvent {
   scale: number;
@@ -71,11 +76,12 @@ export function PlacesMap({ places }: { places: Place[] }) {
   const animate = useAnimationsEnabled();
   const [view, setView] = useState<View>(WORLD);
   const [hovered, setHovered] = useState<string | null>(null);
-  const [pinned, onPin] = useState<string | null>(null);
+  const [pinned, setPinned] = useState<string | null>(null);
   const [betweenDots, setBetweenDots] = useState<DotGrid | null>(null);
   const frame = useRef<HTMLDivElement>(null);
   const viewRef = useRef(view);
   const flight = useRef(0);
+  const stopFlight = useCallback(() => cancelAnimationFrame(flight.current), []);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const press = useRef({ x: 0, y: 0, moved: false, pinchDistance: 0 });
 
@@ -91,11 +97,10 @@ export function PlacesMap({ places }: { places: Place[] }) {
   const activeSlug = pinned ?? hovered;
   const active = places.find((place) => place.slug === activeSlug);
 
-  const stopFlight = () => cancelAnimationFrame(flight.current);
 
   const flyTo = useCallback(
     (target: View) => {
-      cancelAnimationFrame(flight.current);
+      stopFlight();
       const end = clamp(target);
       if (!animate) {
         setView(end);
@@ -111,7 +116,7 @@ export function PlacesMap({ places }: { places: Place[] }) {
       };
       flight.current = requestAnimationFrame(step);
     },
-    [animate],
+    [animate, stopFlight],
   );
 
   /** Client coordinates to map units of the frame (not of the zoomed map). */
@@ -132,10 +137,11 @@ export function PlacesMap({ places }: { places: Place[] }) {
     const onWheel = (event: WheelEvent) => {
       if (!event.ctrlKey && !event.metaKey) return;
       event.preventDefault();
-      cancelAnimationFrame(flight.current);
+      stopFlight();
       const [px, py] = toFrame(event.clientX, event.clientY);
-      // d3-zoom's curve at half speed: trackpad pinches (ctrlKey) send small deltas, so they count for more.
-      const delta = -event.deltaY * (event.deltaMode === 1 ? 0.05 : event.deltaMode ? 1 : 0.002) * (event.ctrlKey ? 10 : 1) * 0.5;
+      // d3-zoom's curve: trackpad pinches (ctrlKey) send small deltas, so they count for more.
+      const delta =
+        -event.deltaY * (event.deltaMode === 1 ? 0.05 : event.deltaMode ? 1 : 0.002) * (event.ctrlKey ? 10 : 1) * WHEEL_SPEED;
       setView((v) => zoomAround(v, v.k * 2 ** delta, px, py));
     };
     let gestureStart = 1;
@@ -157,9 +163,9 @@ export function PlacesMap({ places }: { places: Place[] }) {
       el.removeEventListener("gesturestart", onGestureStart);
       el.removeEventListener("gesturechange", onGestureChange);
     };
-  }, []);
+  }, [stopFlight]);
 
-  useEffect(() => () => cancelAnimationFrame(flight.current), []);
+  useEffect(() => stopFlight, [stopFlight]);
 
   // The between dots are about three times as many as the coarse ones, so they load only once someone zooms.
   const wantsBetween = view.k > BETWEEN_LOAD;
@@ -178,7 +184,7 @@ export function PlacesMap({ places }: { places: Place[] }) {
   useEffect(() => {
     if (!pinned) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onPin(null);
+      if (event.key === "Escape") setPinned(null);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -232,14 +238,12 @@ export function PlacesMap({ places }: { places: Place[] }) {
   const onPointerEnd = (event: ReactPointerEvent<HTMLDivElement>) => {
     pointers.current.delete(event.pointerId);
     // A plain press on open map (not a marker or the zoom buttons) lets go of the pinned place. Escape does too.
-    if (event.type === "pointerup" && !press.current.moved && event.target instanceof SVGElement) onPin(null);
+    if (event.type === "pointerup" && !press.current.moved && event.target instanceof SVGElement) setPinned(null);
     press.current.pinchDistance = 0;
   };
 
   const toScreen = (slug: string): [number, number] => {
     const [mx, my] = points.get(slug)!;
-    // Rounded so the server and the browser print identical digits (no hydration mismatch).
-    const round = (n: number) => Math.round(n * 1000) / 1000;
     return [round(((mx * view.k + view.x) / MAP_WIDTH) * 100), round(((my * view.k + view.y) / MAP_HEIGHT) * 100)];
   };
   const inFrame = ([sx, sy]: [number, number]) => sx >= 0 && sx <= 100 && sy >= 0 && sy <= 100;
@@ -250,107 +254,107 @@ export function PlacesMap({ places }: { places: Place[] }) {
 
   return (
     <div className="relative">
-        <div
-          ref={frame}
-          role="group"
-          aria-label="Map of places I have been"
-          style={{ aspectRatio: `${MAP_WIDTH} / ${MAP_HEIGHT}` }}
-          className={`relative w-full overflow-hidden select-none ${zoomed ? "cursor-grab touch-none active:cursor-grabbing" : "touch-pan-y"}`}
-          onPointerDown={onPointerDown}
-          onPointerMove={onPointerMove}
-          onPointerUp={onPointerEnd}
-          onPointerCancel={onPointerEnd}
-        >
-          <svg viewBox={`0 0 ${MAP_WIDTH} ${MAP_HEIGHT}`} className="absolute inset-0 size-full" aria-hidden>
-            <g transform={`translate(${view.x} ${view.y}) scale(${view.k})`}>
-              <path d={worldDots.path} fill="none" stroke="var(--color-brand-300)" strokeWidth={dotWidth} strokeLinecap="round" />
-              {betweenDots && betweenGrowth > 0 && (
-                <path
-                  d={betweenDots.path}
-                  fill="none"
-                  stroke="var(--color-brand-300)"
-                  strokeWidth={dotWidth * betweenGrowth}
-                  strokeLinecap="round"
-                />
-              )}
-            </g>
-          </svg>
+      <div
+        ref={frame}
+        role="group"
+        aria-label="Map of places I have been"
+        style={{ aspectRatio: `${MAP_WIDTH} / ${MAP_HEIGHT}` }}
+        className={`relative w-full overflow-hidden select-none ${zoomed ? "cursor-grab touch-none active:cursor-grabbing" : "touch-pan-y"}`}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerEnd}
+        onPointerCancel={onPointerEnd}
+      >
+        <svg viewBox={`0 0 ${MAP_WIDTH} ${MAP_HEIGHT}`} className="absolute inset-0 size-full" aria-hidden>
+          <g transform={`translate(${view.x} ${view.y}) scale(${view.k})`}>
+            <path d={worldDots.path} fill="none" stroke="var(--color-brand-300)" strokeWidth={dotWidth} strokeLinecap="round" />
+            {betweenDots && betweenGrowth > 0 && (
+              <path
+                d={betweenDots.path}
+                fill="none"
+                stroke="var(--color-brand-300)"
+                strokeWidth={dotWidth * betweenGrowth}
+                strokeLinecap="round"
+              />
+            )}
+          </g>
+        </svg>
 
-          {places.map((place) => {
-            const at = toScreen(place.slug);
-            if (!inFrame(at)) return null;
-            const isActive = place.slug === activeSlug;
-            return (
-              <div
-                key={place.slug}
-                className={`absolute ${isActive ? "z-10" : ""}`}
-                style={{ left: `${at[0]}%`, top: `${at[1]}%` }}
+        {places.map((place) => {
+          const at = toScreen(place.slug);
+          if (!inFrame(at)) return null;
+          const isActive = place.slug === activeSlug;
+          return (
+            <div
+              key={place.slug}
+              className={`absolute ${isActive ? "z-10" : ""}`}
+              style={{ left: `${at[0]}%`, top: `${at[1]}%` }}
+            >
+              <button
+                type="button"
+                aria-label={`${place.name}, ${place.country}`}
+                aria-pressed={pinned === place.slug}
+                onPointerEnter={(event) => event.pointerType === "mouse" && setHovered(place.slug)}
+                onPointerLeave={() => setHovered((slug) => (slug === place.slug ? null : slug))}
+                onFocus={() => setHovered(place.slug)}
+                onBlur={() => setHovered((slug) => (slug === place.slug ? null : slug))}
+                onClick={() => {
+                  if (press.current.moved) return;
+                  setPinned(pinned === place.slug ? null : place.slug);
+                }}
+                className="grid size-6 -translate-1/2 cursor-pointer place-items-center rounded-full focus-visible:outline-2 focus-visible:outline-brand-500"
               >
-                <button
-                  type="button"
-                  aria-label={`${place.name}, ${place.country}`}
-                  aria-pressed={pinned === place.slug}
-                  onPointerEnter={(event) => event.pointerType === "mouse" && setHovered(place.slug)}
-                  onPointerLeave={() => setHovered((slug) => (slug === place.slug ? null : slug))}
-                  onFocus={() => setHovered(place.slug)}
-                  onBlur={() => setHovered((slug) => (slug === place.slug ? null : slug))}
-                  onClick={() => {
-                    if (press.current.moved) return;
-                    onPin(pinned === place.slug ? null : place.slug);
-                  }}
-                  className="grid size-6 -translate-1/2 cursor-pointer place-items-center rounded-full focus-visible:outline-2 focus-visible:outline-brand-500"
-                >
-                  <span
-                    className={`block size-3 rounded-full border-2 border-page-bg transition-colors duration-200 ${isActive ? "bg-gray-900" : "bg-brand-500"}`}
-                  />
-                </button>
                 <span
-                  aria-hidden
-                  className={`pointer-events-none absolute top-0 left-2.5 -translate-y-1/2 whitespace-nowrap text-xs font-bold text-gray-800 transition-opacity duration-200 [text-shadow:0_0_3px_var(--color-page-bg),0_0_6px_var(--color-page-bg)] ${
-                    isActive ? "opacity-100" : "opacity-0"
-                  }`}
-                >
-                  {place.name}
-                </span>
-              </div>
-            );
-          })}
+                  className={`block size-3 rounded-full border-2 border-page-bg transition-colors duration-200 ${isActive ? "bg-gray-900" : "bg-brand-500"}`}
+                />
+              </button>
+              <span
+                aria-hidden
+                className={`pointer-events-none absolute top-0 left-2.5 -translate-y-1/2 whitespace-nowrap text-xs font-bold text-gray-800 transition-opacity duration-200 [text-shadow:0_0_3px_var(--color-page-bg),0_0_6px_var(--color-page-bg)] ${
+                  isActive ? "opacity-100" : "opacity-0"
+                }`}
+              >
+                {place.name}
+              </span>
+            </div>
+          );
+        })}
 
-          <div className="absolute top-2 right-2 z-20 flex overflow-hidden rounded-lg border border-gray-300 bg-page-bg">
-            <button
-              type="button"
-              onClick={() => zoomBy(1 / ZOOM_STEP)}
-              disabled={!zoomed}
-              aria-label="Zoom out"
-              className="grid size-8 cursor-pointer place-items-center text-base text-gray-700 transition-colors duration-200 hover:text-brand-500 disabled:cursor-default disabled:text-gray-300"
-            >
-              −
-            </button>
-            <button
-              type="button"
-              onClick={() => zoomBy(ZOOM_STEP)}
-              disabled={view.k >= MAX_ZOOM}
-              aria-label="Zoom in"
-              className="grid size-8 cursor-pointer place-items-center border-l border-gray-300 text-base text-gray-700 transition-colors duration-200 hover:text-brand-500 disabled:cursor-default disabled:text-gray-300"
-            >
-              +
-            </button>
-          </div>
-        </div>
-
-        {showCard && (
-          <div
-            style={{ "--x": `${activeAt[0]}%`, "--y": `${activeAt[1]}%` } as CSSProperties}
-            className={`z-30 mt-3 w-full sm:absolute sm:mt-0 sm:w-66 ${
-              // Open toward the roomier side, so the card stays on screen wherever the dot is.
-              activeAt[1] > 50 ? "sm:bottom-[max(0px,calc(100%-var(--y)-28px))]" : "sm:top-[max(0px,calc(var(--y)-28px))]"
-            } ${
-              activeAt[0] > 55 ? "sm:right-[calc(100%-var(--x)+18px)]" : "sm:left-[calc(var(--x)+18px)]"
-            } ${pinned ? "" : "pointer-events-none max-sm:hidden"}`}
+        <div className="absolute top-2 right-2 z-20 flex overflow-hidden rounded-lg border border-gray-300 bg-page-bg">
+          <button
+            type="button"
+            onClick={() => zoomBy(1 / ZOOM_STEP)}
+            disabled={!zoomed}
+            aria-label="Zoom out"
+            className="grid size-8 cursor-pointer place-items-center text-base text-gray-700 transition-colors duration-200 hover:text-brand-500 disabled:cursor-default disabled:text-gray-300"
           >
-            <PlaceCard place={active} pinned={pinned === active.slug} onClose={() => onPin(null)} />
-          </div>
-        )}
+            −
+          </button>
+          <button
+            type="button"
+            onClick={() => zoomBy(ZOOM_STEP)}
+            disabled={view.k >= MAX_ZOOM}
+            aria-label="Zoom in"
+            className="grid size-8 cursor-pointer place-items-center border-l border-gray-300 text-base text-gray-700 transition-colors duration-200 hover:text-brand-500 disabled:cursor-default disabled:text-gray-300"
+          >
+            +
+          </button>
+        </div>
+      </div>
+
+      {showCard && (
+        <div
+          style={{ "--x": `${activeAt[0]}%`, "--y": `${activeAt[1]}%` } as CSSProperties}
+          className={`z-30 mt-3 w-full sm:absolute sm:mt-0 sm:w-66 ${
+            // Open toward the roomier side, so the card stays on screen wherever the dot is.
+            activeAt[1] > 50 ? "sm:bottom-[max(0px,calc(100%-var(--y)-28px))]" : "sm:top-[max(0px,calc(var(--y)-28px))]"
+          } ${
+            activeAt[0] > 55 ? "sm:right-[calc(100%-var(--x)+18px)]" : "sm:left-[calc(var(--x)+18px)]"
+          } ${pinned ? "" : "pointer-events-none max-sm:hidden"}`}
+        >
+          <PlaceCard place={active} pinned={pinned === active.slug} onClose={() => setPinned(null)} />
+        </div>
+      )}
     </div>
   );
 }

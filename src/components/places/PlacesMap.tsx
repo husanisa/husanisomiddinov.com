@@ -7,15 +7,27 @@ import {
   useRef,
   useState,
   type CSSProperties,
-  type ReactNode,
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import type { Place } from "@/types";
 import { useAnimationsEnabled } from "@/components/diagrams/motion";
 import { PlaceCard } from "./PlaceCard";
 import { MAP_HEIGHT, MAP_WIDTH, project } from "./projection";
+import worldDots from "./world-dots.json";
+
+type DotGrid = typeof worldDots;
 
 const MAX_ZOOM = 8;
+/** Zoom range over which the dots between the coarse ones grow in from nothing, doubling the density. */
+const BETWEEN_GROW = [1.6, 3] as const;
+/** The between dots load a little before they start to show, so they never pop in. */
+const BETWEEN_LOAD = 1.3;
+/**
+ * Land dot diameter at zoom 1, in map units (about half the coarse grid step). Dots shrink with
+ * the square root of the zoom, so on screen they grow slower than the gaps and stay clear of
+ * the between dots once those are in.
+ */
+const DOT_SIZE = worldDots.step * 0.52;
 /** Pointer travel, in px, before a press becomes a drag instead of a click. */
 const DRAG_SLOP = 4;
 const FLY_MS = 600;
@@ -54,18 +66,13 @@ interface GestureEvent extends UIEvent {
   clientY: number;
 }
 
-interface PlacesMapProps {
-  places: Place[];
-  /** The base map, drawn in map units (MAP_WIDTH x MAP_HEIGHT). Rendered on the server and passed in, so its data stays out of the client bundle. */
-  children: ReactNode;
-}
-
-/** A flat world map with a marker per place. Zooms with buttons, pinch or ⌘ scroll, and pans by dragging. */
-export function PlacesMap({ places, children }: PlacesMapProps) {
+/** A flat dotted world map with a marker per place. Zooms with buttons, pinch or ⌘ scroll, and pans by dragging. */
+export function PlacesMap({ places }: { places: Place[] }) {
   const animate = useAnimationsEnabled();
   const [view, setView] = useState<View>(WORLD);
   const [hovered, setHovered] = useState<string | null>(null);
   const [pinned, onPin] = useState<string | null>(null);
+  const [betweenDots, setBetweenDots] = useState<DotGrid | null>(null);
   const frame = useRef<HTMLDivElement>(null);
   const viewRef = useRef(view);
   const flight = useRef(0);
@@ -154,6 +161,19 @@ export function PlacesMap({ places, children }: PlacesMapProps) {
 
   useEffect(() => () => cancelAnimationFrame(flight.current), []);
 
+  // The between dots are about three times as many as the coarse ones, so they load only once someone zooms.
+  const wantsBetween = view.k > BETWEEN_LOAD;
+  useEffect(() => {
+    if (!wantsBetween || betweenDots) return;
+    let live = true;
+    import("./world-dots-between.json").then((grid) => live && setBetweenDots(grid.default));
+    return () => {
+      live = false;
+    };
+  }, [wantsBetween, betweenDots]);
+  // Grown rather than faded, so mid-zoom shows smaller dots, not a two-tone mix of solid and faint ones.
+  const betweenGrowth = Math.min(1, Math.max(0, (view.k - BETWEEN_GROW[0]) / (BETWEEN_GROW[1] - BETWEEN_GROW[0])));
+  const dotWidth = DOT_SIZE / Math.sqrt(view.k);
 
   useEffect(() => {
     if (!pinned) return;
@@ -243,7 +263,16 @@ export function PlacesMap({ places, children }: PlacesMapProps) {
         >
           <svg viewBox={`0 0 ${MAP_WIDTH} ${MAP_HEIGHT}`} className="absolute inset-0 size-full" aria-hidden>
             <g transform={`translate(${view.x} ${view.y}) scale(${view.k})`}>
-              {children}
+              <path d={worldDots.path} fill="none" stroke="var(--color-brand-300)" strokeWidth={dotWidth} strokeLinecap="round" />
+              {betweenDots && betweenGrowth > 0 && (
+                <path
+                  d={betweenDots.path}
+                  fill="none"
+                  stroke="var(--color-brand-300)"
+                  strokeWidth={dotWidth * betweenGrowth}
+                  strokeLinecap="round"
+                />
+              )}
             </g>
           </svg>
 

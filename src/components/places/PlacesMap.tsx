@@ -18,12 +18,16 @@ import worldDots from "./world-dots.json";
 type DotGrid = typeof worldDots;
 
 const MAX_ZOOM = 8;
-/** Past this zoom the coarse grid spreads too thin to read coastlines, so the fine one takes over. */
-const FINE_ZOOM = 2;
-/** Land dot diameter at zoom 1, in map units (about half the coarse grid step). */
+/** Zoom range over which the dots between the coarse ones grow in from nothing, doubling the density. */
+const BETWEEN_GROW = [1.6, 3] as const;
+/** The between dots load a little before they start to show, so they never pop in. */
+const BETWEEN_LOAD = 1.3;
+/**
+ * Land dot diameter at zoom 1, in map units (about half the coarse grid step). Dots shrink with
+ * the square root of the zoom, so on screen they grow slower than the gaps and stay clear of
+ * the between dots once those are in.
+ */
 const DOT_SIZE = worldDots.step * 0.52;
-/** Largest dot, as a share of its grid's step, so neighbours never touch. */
-const DOT_MAX = 0.6;
 /** Pointer travel, in px, before a press becomes a drag instead of a click. */
 const DRAG_SLOP = 4;
 const FLY_MS = 600;
@@ -68,7 +72,7 @@ export function PlacesMap({ places }: { places: Place[] }) {
   const [view, setView] = useState<View>(WORLD);
   const [hovered, setHovered] = useState<string | null>(null);
   const [pinned, onPin] = useState<string | null>(null);
-  const [fineDots, setFineDots] = useState<DotGrid | null>(null);
+  const [betweenDots, setBetweenDots] = useState<DotGrid | null>(null);
   const frame = useRef<HTMLDivElement>(null);
   const viewRef = useRef(view);
   const flight = useRef(0);
@@ -157,17 +161,19 @@ export function PlacesMap({ places }: { places: Place[] }) {
 
   useEffect(() => () => cancelAnimationFrame(flight.current), []);
 
-  // The fine grid is about six times the size of the coarse one, so it loads only once someone zooms.
-  const wantsFine = view.k > FINE_ZOOM;
+  // The between dots are about three times as many as the coarse ones, so they load only once someone zooms.
+  const wantsBetween = view.k > BETWEEN_LOAD;
   useEffect(() => {
-    if (!wantsFine || fineDots) return;
+    if (!wantsBetween || betweenDots) return;
     let live = true;
-    import("./world-dots-fine.json").then((grid) => live && setFineDots(grid.default));
+    import("./world-dots-between.json").then((grid) => live && setBetweenDots(grid.default));
     return () => {
       live = false;
     };
-  }, [wantsFine, fineDots]);
-  const dots = wantsFine && fineDots ? fineDots : worldDots;
+  }, [wantsBetween, betweenDots]);
+  // Grown rather than faded, so mid-zoom shows smaller dots, not a two-tone mix of solid and faint ones.
+  const betweenGrowth = Math.min(1, Math.max(0, (view.k - BETWEEN_GROW[0]) / (BETWEEN_GROW[1] - BETWEEN_GROW[0])));
+  const dotWidth = DOT_SIZE / Math.sqrt(view.k);
 
   useEffect(() => {
     if (!pinned) return;
@@ -257,14 +263,16 @@ export function PlacesMap({ places }: { places: Place[] }) {
         >
           <svg viewBox={`0 0 ${MAP_WIDTH} ${MAP_HEIGHT}`} className="absolute inset-0 size-full" aria-hidden>
             <g transform={`translate(${view.x} ${view.y}) scale(${view.k})`}>
-              <path
-                d={dots.path}
-                fill="none"
-                stroke="var(--color-brand-300)"
-                // Dots grow slower than the map, so zooming in spreads them out instead of blowing them up.
-                strokeWidth={Math.min(DOT_SIZE / Math.sqrt(view.k), dots.step * DOT_MAX)}
-                strokeLinecap="round"
-              />
+              <path d={worldDots.path} fill="none" stroke="var(--color-brand-300)" strokeWidth={dotWidth} strokeLinecap="round" />
+              {betweenDots && betweenGrowth > 0 && (
+                <path
+                  d={betweenDots.path}
+                  fill="none"
+                  stroke="var(--color-brand-300)"
+                  strokeWidth={dotWidth * betweenGrowth}
+                  strokeLinecap="round"
+                />
+              )}
             </g>
           </svg>
 

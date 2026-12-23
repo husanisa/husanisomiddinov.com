@@ -1,16 +1,15 @@
-// Turns public/data/countries-50m.json into the dot grids the places map draws: a coarse one for
-// the whole world and a finer one swapped in once the map is zoomed.
+// Turns public/data/countries-50m.json into the dots the places map draws: a coarse grid for the
+// whole world, and the dots of a grid twice as dense that sit between the coarse ones. The map
+// fades those in as it zooms, so the coarse dots never move and density grows smoothly.
 // Run once after changing the grid or projection: node scripts/generate-world-dots.mjs
 import fs from "fs";
 import path from "path";
 import { feature } from "topojson-client";
 import { MAP_HEIGHT, MAP_WIDTH, unproject } from "../src/components/places/projection.ts";
 
-/** Distance between dot centers, in map units (1000 wide). 3.5 is about 1.26 degrees of longitude. */
-const GRIDS = [
-  { step: 3.5, file: "world-dots.json" },
-  { step: 1.75, file: "world-dots-fine.json" },
-];
+/** Distance between coarse dot centers, in map units (1000 wide), about 1.26 degrees of longitude. */
+const STEP = 3.5;
+const DIR = path.join(process.cwd(), "src", "components", "places");
 
 const topology = JSON.parse(fs.readFileSync(path.join(process.cwd(), "public", "data", "countries-50m.json"), "utf8"));
 
@@ -60,25 +59,38 @@ function isLand(lng, lat) {
 // A cell counts as land if its center or any of four inner points is, so small islands survive.
 const SAMPLES = [[0, 0], [-0.3, -0.3], [0.3, -0.3], [-0.3, 0.3], [0.3, 0.3]];
 
-for (const { step, file } of GRIDS) {
-  const cols = Math.floor(MAP_WIDTH / step);
-  const rows = Math.floor(MAP_HEIGHT / step);
-  // Each dot is a zero-length round-capped stroke; relative moves keep the path short.
+const landAt = (cx, cy, step) => SAMPLES.some(([dx, dy]) => isLand(...unproject(cx + dx * step, cy + dy * step)));
+
+/** Each dot is a zero-length round-capped stroke; relative moves keep the path short. */
+function toPath(points) {
   let d = "";
-  let count = 0;
   let last = [0, 0];
-  for (let r = 0; r < rows; r++) {
-    for (let c = 0; c < cols; c++) {
-      const cx = (c + 0.5) * step;
-      const cy = (r + 0.5) * step;
-      if (SAMPLES.some(([dx, dy]) => isLand(...unproject(cx + dx * step, cy + dy * step)))) {
-        d += `m${cx - last[0]} ${cy - last[1]}h0`;
-        last = [cx, cy];
-        count++;
-      }
+  for (const [x, y] of points) {
+    d += `m${x - last[0]} ${y - last[1]}h0`;
+    last = [x, y];
+  }
+  return d;
+}
+
+// The dense grid has its dots at multiples of STEP / 2. Coarse dots are the odd multiples on both
+// axes (centers of STEP-sized cells); every other dense position is a "between" dot.
+const half = STEP / 2;
+const coarse = [];
+const between = [];
+for (let j = 1; j * half < MAP_HEIGHT; j++) {
+  for (let i = 1; i * half < MAP_WIDTH; i++) {
+    const x = i * half;
+    const y = j * half;
+    if (i % 2 === 1 && j % 2 === 1) {
+      if (landAt(x, y, STEP)) coarse.push([x, y]);
+    } else if (landAt(x, y, half)) {
+      between.push([x, y]);
     }
   }
-  const out = path.join(process.cwd(), "src", "components", "places", file);
-  fs.writeFileSync(out, JSON.stringify({ step, path: d }) + "\n");
-  console.log(`✅ Generated ${path.relative(process.cwd(), out)} (${count} dots, ${cols}x${rows} grid)`);
+}
+
+for (const [file, points, step] of [["world-dots.json", coarse, STEP], ["world-dots-between.json", between, half]]) {
+  const out = path.join(DIR, file);
+  fs.writeFileSync(out, JSON.stringify({ step, path: toPath(points) }) + "\n");
+  console.log(`✅ Generated ${path.relative(process.cwd(), out)} (${points.length} dots)`);
 }

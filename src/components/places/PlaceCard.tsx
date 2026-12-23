@@ -8,7 +8,7 @@ interface PlaceCardProps {
   onClose: () => void;
 }
 
-/** Hover/pinned popover: a polaroid of the most recent photo, then every visit, newest first. */
+/** Hover/pinned popover: a polaroid of the most recent photo (if any), then every visit, newest first. */
 export function PlaceCard({ place, pinned, onClose }: PlaceCardProps) {
   const photo = place.visits.find((visit) => visit.photo);
   const count = place.visits.length;
@@ -35,9 +35,9 @@ export function PlaceCard({ place, pinned, onClose }: PlaceCardProps) {
         )}
       </div>
 
-      <figure className="mt-3 -rotate-2 bg-white p-2.5 pb-8 shadow-[0_6px_16px_-6px_rgba(35,41,19,0.45)]">
-        <div className="relative aspect-square w-full overflow-hidden bg-brand-100">
-          {photo?.photo && (
+      {photo?.photo && (
+        <figure className="mt-3 -rotate-2 bg-white p-2.5 pb-8 shadow-[0_6px_16px_-6px_rgba(35,41,19,0.45)]">
+          <div className="relative aspect-square w-full overflow-hidden bg-brand-100">
             <Image
               src={photo.photo}
               alt={photo.date ? `${place.name}, ${formatVisitDate(photo.date)}` : place.name}
@@ -47,9 +47,9 @@ export function PlaceCard({ place, pinned, onClose }: PlaceCardProps) {
               unoptimized
               className="object-cover"
             />
-          )}
-        </div>
-      </figure>
+          </div>
+        </figure>
+      )}
 
       {place.home && place.lived && (
         <p className="mt-3 text-xs font-bold text-gray-800">Lived here for {place.lived}</p>

@@ -232,7 +232,9 @@ export function PlacesMap({ places }: { places: Place[] }) {
 
   const toScreen = (slug: string): [number, number] => {
     const [mx, my] = points.get(slug)!;
-    return [((mx * view.k + view.x) / MAP_WIDTH) * 100, ((my * view.k + view.y) / MAP_HEIGHT) * 100];
+    // Rounded so the server and the browser print identical digits (no hydration mismatch).
+    const round = (n: number) => Math.round(n * 1000) / 1000;
+    return [round(((mx * view.k + view.x) / MAP_WIDTH) * 100), round(((my * view.k + view.y) / MAP_HEIGHT) * 100)];
   };
   const inFrame = ([sx, sy]: [number, number]) => sx >= 0 && sx <= 100 && sy >= 0 && sy <= 100;
 

@@ -3,7 +3,7 @@
  * imports, so scripts/generate-world-dots.mjs can import it directly and the dots and the place
  * markers always share one projection.
  */
-export const LAT_MAX = 80;
+export const LAT_MAX = 84;
 export const LAT_MIN = -58;
 /** Map width in SVG user units. The height follows from the projection. */
 export const MAP_WIDTH = 1000;

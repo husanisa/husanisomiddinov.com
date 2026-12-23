@@ -229,7 +229,7 @@ Three radii, used by size: bigger objects get the bigger radius. Do not use `rou
 
 Borders are 1px. `gray-300` for structure, `gray-200` for the faintest frame (around images and preview cards), `brand-100` for tinted frames. No double borders, no thick borders on content (the only 2px strokes are focus outlines and diagram strokes).
 
-Elevation: **none.** Surfaces are separated by tone (`page-bg` vs `brand-50`) and hairlines. The only shadows are `shadow-xl` on the mobile drawer, which genuinely floats, and the soft shadow under `BookCover`, which makes the cover read as a physical book. Do not add `shadow-sm`, `shadow-md` or hover-lift effects.
+Elevation: **none.** Surfaces are separated by tone (`page-bg` vs `brand-50`) and hairlines. The only shadows are `shadow-xl` on the mobile drawer, which genuinely floats, the soft shadow under `BookCover`, which makes the cover read as a physical book, and the places map `PlaceCard`, which floats over the map. Do not add `shadow-sm`, `shadow-md` or hover-lift effects.
 
 ## 8. Components
 
@@ -291,8 +291,11 @@ Segmented reading-progress bar pinned under the nav on project pages, one segmen
 ### Diagrams and previews
 See section 11.
 
-### Bookshelf and globe (3D)
-Three.js scenes (`Bookshelf`, `VisitGlobe`). They use the site's tokens through CSS variables, respect reduced motion, stop rendering when idle or offscreen, dispose their GPU resources on unmount, and provide a non-WebGL fallback with working controls. New 3D work follows the same contract (see `README.md`).
+### Places map
+`PlacesMap` is the whole places page under its title: a flat dotted world map. Land is a grid of `brand-300` dots in a Miller projection (`projection.ts`), pre-built by `node scripts/generate-world-dots.mjs` into a coarse grid and a finer one that loads only once the map is zoomed. Places are `brand-500` dots with a `page-bg` ring and are real buttons: hover or focus shows the `PlaceCard`, click or tap pins it, Escape or a press on open map lets go. Zoom with the +/- buttons, pinch or ⌘ scroll; drag to pan once zoomed. The `PlaceCard` popover keeps its soft shadow because it floats over the map.
+
+### Bookshelf (3D)
+A Three.js scene (`Bookshelf`). It uses the site's tokens through CSS variables, respects reduced motion, stops rendering when idle or offscreen, disposes its GPU resources on unmount, and provides a non-WebGL fallback with working controls. New 3D work follows the same contract (see `README.md`).
 
 ### Adding a new component
 1. Check the list above and the `components/` folder. Reuse before creating.

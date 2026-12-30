@@ -61,10 +61,13 @@ the site's existing color tokens.
 ## Environment variables
 
 All optional — see `.env.local.example`. Without them the site still builds;
-analytics are disabled and the site URL falls back to the production domain.
+analytics are disabled, the site URL falls back to the production domain, and
+the coffee chat form shows an error when submitted.
 
 | Variable                       | Purpose                                           |
 | ------------------------------ | ------------------------------------------------- |
 | `NEXT_PUBLIC_SITE_URL`         | Canonical URL for SEO, Open Graph, and the sitemap |
 | `NEXT_PUBLIC_GA_ID`            | Google Analytics measurement ID                    |
 | `NEXT_PUBLIC_POSTHOG_API_KEY`  | PostHog project key for product analytics          |
+| `RESEND_API_KEY`               | Sends coffee chat requests by email                |
+| `COFFEE_CHAT_EMAIL`            | Inbox for the requests; must own the Resend account |

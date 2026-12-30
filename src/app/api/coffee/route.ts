@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { buildInvite, googleCalendarUrl } from "@/lib/calendar-event";
 import { EMAIL_PATTERN } from "@/lib/validation";
 import { GMT_OFFSETS, HOME_TIME_ZONE, formatHomeTime, formatLocalTime, formatOffset, toInstant } from "@/lib/timezone";
 
@@ -6,6 +7,8 @@ const FIELDS = ["name", "email", "date", "time", "place"] as const;
 
 type Fields = Record<(typeof FIELDS)[number], string> & { gmtOffset: number };
 
+// Resend's shared sender needs no domain setup, but only delivers to the address that owns the account.
+const SENDER = "Coffee chat <onboarding@resend.dev>";
 const MAX_LENGTH = 200;
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -17,7 +20,8 @@ function parseFields(body: unknown): Fields | null {
   for (const key of FIELDS) {
     const value = (body as Record<string, unknown>)[key];
     if (typeof value !== "string") return null;
-    const trimmed = value.trim();
+    // Every field is a single line, so no value can add lines to the email or the invite.
+    const trimmed = value.replace(/[\s\p{Cc}]+/gu, " ").trim();
     if (!trimmed || trimmed.length > MAX_LENGTH) return null;
     fields[key] = trimmed;
   }
@@ -29,23 +33,6 @@ function parseFields(body: unknown): Fields | null {
   return valid ? fields : null;
 }
 
-function calendarUrl(f: Fields) {
-  const start = toInstant(f);
-  // UTC timestamps like 20261231T140000Z, which Calendar shows in its owner's timezone.
-  const stamp = (d: Date) => d.toISOString().replace(/[-:]|\.\d{3}/g, "");
-  const end = new Date(start.getTime() + CHAT_LENGTH_MS);
-
-  const params = new URLSearchParams({
-    action: "TEMPLATE",
-    text: `Coffee chat with ${f.name}`,
-    dates: `${stamp(start)}/${stamp(end)}`,
-    location: f.place,
-    add: f.email,
-  });
-
-  return `https://calendar.google.com/calendar/render?${params}`;
-}
-
 export async function POST(request: Request) {
   const f = parseFields(await request.json().catch(() => null));
 
@@ -53,38 +40,56 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Invalid or missing fields" }, { status: 400 });
   }
 
-  const token = process.env.TELEGRAM_BOT_TOKEN;
-  const chatId = process.env.TELEGRAM_CHAT_ID;
+  const apiKey = process.env.RESEND_API_KEY;
+  const inbox = process.env.COFFEE_CHAT_EMAIL;
 
-  if (!token || !chatId) {
-    console.error("[coffee-chat] Missing TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID");
+  if (!apiKey || !inbox) {
+    console.error("[coffee-chat] Missing RESEND_API_KEY or COFFEE_CHAT_EMAIL");
     return NextResponse.json({ error: "Server misconfigured" }, { status: 500 });
   }
 
+  const start = toInstant(f);
+  const event = {
+    title: `Coffee chat with ${f.name}`,
+    start,
+    end: new Date(start.getTime() + CHAT_LENGTH_MS),
+    location: f.place,
+    guest: { name: f.name, email: f.email },
+  };
+
   const text = [
-    "☕ New coffee chat request",
+    `${f.name} would like to have a coffee chat with you.`,
     "",
-    `Name: ${f.name}`,
-    `Email: ${f.email}`,
     `${HOME_TIME_ZONE.city} time: ${formatHomeTime(f)}`,
     `Their time: ${formatLocalTime(f)} (${formatOffset(f.gmtOffset)})`,
     `Place: ${f.place}`,
+    `Email: ${f.email}`,
+    "",
+    "Accept the invitation to add it to your calendar. If you don't see the buttons, use this link:",
+    googleCalendarUrl(event),
   ].join("\n");
 
-  const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+  const res = await fetch("https://api.resend.com/emails", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
     body: JSON.stringify({
-      chat_id: chatId,
+      from: SENDER,
+      to: [inbox],
+      reply_to: f.email,
+      subject: `Coffee chat request: ${f.name}, ${formatHomeTime(f)}`,
       text,
-      reply_markup: {
-        inline_keyboard: [[{ text: "📅 Create Calendar Event", url: calendarUrl(f) }]],
-      },
+      attachments: [
+        {
+          filename: "invite.ics",
+          content: Buffer.from(buildInvite(event, inbox)).toString("base64"),
+          content_type: "text/calendar; charset=utf-8; method=REQUEST",
+        },
+      ],
     }),
   });
 
   if (!res.ok) {
-    console.error("[coffee-chat] Telegram error:", await res.text());
+    console.error("[coffee-chat] Resend error:", res.status, await res.text());
     return NextResponse.json({ error: "Failed to send" }, { status: 502 });
   }
 

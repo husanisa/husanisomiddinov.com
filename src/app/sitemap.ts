@@ -11,7 +11,6 @@ const STATIC_PAGES = [
   "/reading",
   "/heuristics",
   "/studio",
-  "/studio/coffee",
   "/projects",
   "/arsenal",
   "/facts",

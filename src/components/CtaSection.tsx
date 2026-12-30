@@ -1,18 +1,18 @@
+import type { ReactNode } from "react";
 import Image from "next/image";
-import { Button } from "./Button";
 
 interface CtaSectionProps {
   title?: string;
   text: string;
-  href: string;
-  buttonLabel: string;
+  /** The section's one primary button. */
+  action: ReactNode;
   /** Optional still illustration shown on the right, from a path under /public (500x500 canvas). */
   image?: string;
   className?: string;
 }
 
 /** Heading, short text and a green button, with an optional illustration on the right. */
-export function CtaSection({ title, text, href, buttonLabel, image, className }: CtaSectionProps) {
+export function CtaSection({ title, text, action, image, className }: CtaSectionProps) {
   return (
     <section
       className={`flex items-center justify-between gap-6 ${className ?? ""}`}
@@ -24,9 +24,7 @@ export function CtaSection({ title, text, href, buttonLabel, image, className }:
           </h2>
         )}
         <p className="text-prose text-ink">{text}</p>
-        <Button href={href} className="mt-1">
-          {buttonLabel}
-        </Button>
+        <div className="mt-1">{action}</div>
       </div>
       {image && (
         <Image

@@ -9,6 +9,7 @@ export { Experiences } from "./Experiences";
 export { BioTimeline } from "./BioTimeline";
 export { CtaSection } from "./CtaSection";
 export { Button } from "./Button";
+export { CoffeeChatButton } from "./CoffeeChatButton";
 export { FeaturedProjects } from "./FeaturedProjects";
 export { FeaturedWriting } from "./FeaturedWriting";
 export { FeaturedBooks } from "./FeaturedBooks";

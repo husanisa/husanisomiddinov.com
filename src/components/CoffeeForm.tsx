@@ -1,13 +1,12 @@
 "use client";
 
 import { useRef, useState, useEffect, type KeyboardEvent } from "react";
-import { Button } from "@/components";
+import { Button } from "./Button";
 import { EMAIL_PATTERN } from "@/lib/validation";
 
 const STEPS = [
   { key: "name", prompt: "What's your name?", placeholder: "First name is fine" },
   { key: "email", prompt: "What's your email?", placeholder: "you@example.com" },
-  { key: "telegram", prompt: "How do I reach you?", placeholder: "@telegram_handle" },
   {
     key: "about",
     prompt: "Tell me something interesting about yourself.",
@@ -28,7 +27,7 @@ type StepKey = (typeof STEPS)[number]["key"];
 type FormData = Record<StepKey, string>;
 type Status = "filling" | "review" | "submitting" | "sent" | "error";
 
-const INITIAL: FormData = { name: "", email: "", telegram: "", about: "", topic: "", date: "", time: "", place: "" };
+const INITIAL: FormData = { name: "", email: "", about: "", topic: "", date: "", time: "", place: "" };
 const DAYS = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
 const MONTHS = [
   "January", "February", "March", "April", "May", "June",
@@ -161,9 +160,17 @@ export function CoffeeForm() {
   const [status, setStatus] = useState<Status>("filling");
   const inputRef = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
 
+  const stepRef = useRef<HTMLDivElement>(null);
+
   useEffect(() => {
     inputRef.current?.focus();
   }, [step, status]);
+
+  // The answers above push the current step down, and picking a date adds a
+  // button below it, so keep the step visible inside the scrolling dialog.
+  useEffect(() => {
+    stepRef.current?.scrollIntoView({ block: "nearest" });
+  }, [step, status, form.date]);
 
   function update(key: StepKey, value: string) {
     setForm((prev) => ({ ...prev, [key]: value }));
@@ -172,13 +179,6 @@ export function CoffeeForm() {
   function advance() {
     const current = STEPS[step];
     if (!isValid(current.key, form[current.key])) return;
-
-    if (current.key === "telegram") {
-      const handle = form.telegram.trim();
-      if (!handle.startsWith("@")) {
-        setForm((prev) => ({ ...prev, telegram: `@${handle}` }));
-      }
-    }
 
     if (step < STEPS.length - 1) setStep(step + 1);
     else setStatus("review");
@@ -259,7 +259,7 @@ export function CoffeeForm() {
     <div className="flex w-full flex-col gap-6">
       <AnswerList steps={STEPS.slice(0, step)} form={form} onEdit={editStep} />
 
-      <div className="flex flex-col gap-3">
+      <div ref={stepRef} className="flex scroll-mb-6 flex-col gap-3">
         <p className="text-base text-gray-600">{current.prompt}</p>
 
         {isDate ? (

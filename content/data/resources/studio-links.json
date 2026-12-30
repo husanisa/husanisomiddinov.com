@@ -14,10 +14,5 @@
     "description": "A map of everywhere I've been",
     "url": "/places",
     "devOnly": true
-  },
-  {
-    "name": "Coffee Chat",
-    "description": "Request a coffee meetup with me",
-    "url": "/studio/coffee"
   }
 ]

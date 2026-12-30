@@ -256,7 +256,10 @@ The one "back to X" link: `text-sm text-gray-500`, no underline, hover `brand-50
 `text-sm`, `gray-500` links, `gray-400` for the current page, `/` separators with `mx-1.5`. Always emits `BreadcrumbList` JSON-LD. Used on project pages.
 
 ### `CtaSection`
-Optional serif title, one short paragraph, one primary button, optional illustration on the right (`w-28 sm:w-36`, 500x500 source, `sizes` set). Text left, image right, `gap-6`. Closing CTAs get `border-t border-gray-300 pt-8`.
+Optional serif title, one short paragraph, one primary button (passed as `action`), optional illustration on the right (`w-28 sm:w-36`, 500x500 source, `sizes` set). Text left, image right, `gap-6`. Closing CTAs get `border-t border-gray-300 pt-8`.
+
+### `CoffeeChatButton`
+The "For a coffee chat" button. Opens the request form in a centered dialog: `max-w-lg`, `rounded-lg`, `bg-page-bg`, `gray-300` border, no shadow, over the same overlay as the mobile drawer. Closes with × or Escape, never by clicking outside, because closing discards the answers.
 
 ### `BookCard`
 A row for a book: a `BookCover` (66/93/107px wide, 2:3), bold title, author, the `BookStatus` line, then a two-line excerpt of the notes. The whole row is a link. A hairline sits above every row but the first.

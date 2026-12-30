@@ -45,6 +45,12 @@ const nextConfig: NextConfig = {
         permanent: true,
       },
       {
+        // The coffee chat form now opens in a dialog on the home page.
+        source: "/studio/coffee",
+        destination: "/",
+        permanent: true,
+      },
+      {
         source: "/ai-projects",
         destination: "/projects#ai-projects",
         permanent: true,

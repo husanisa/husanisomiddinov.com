@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { EMAIL_PATTERN } from "@/lib/validation";
 
-const FIELDS = ["name", "email", "telegram", "about", "topic", "date", "time", "place"] as const;
+const FIELDS = ["name", "email", "about", "topic", "date", "time", "place"] as const;
 
 type Fields = Record<(typeof FIELDS)[number], string>;
 
@@ -74,7 +74,6 @@ export async function POST(request: Request) {
     "",
     `Name: ${f.name}`,
     `Email: ${f.email}`,
-    `Telegram: ${f.telegram}`,
     `About: ${f.about}`,
     `Topic: ${f.topic}`,
     `Date: ${date}`,

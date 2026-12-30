@@ -3,13 +3,13 @@
 import { useRef, useState, useEffect, type KeyboardEvent } from "react";
 import { Button } from "./Button";
 import { EMAIL_PATTERN } from "@/lib/validation";
-import { GMT_OFFSETS, HOME_TIME_ZONE, formatHomeTime, formatLocalTime, formatOffset } from "@/lib/timezone";
+import { GMT_OFFSETS, HOME_TIME_ZONE, formatHomeTime, formatLocalTime, formatOffset, toInstant } from "@/lib/timezone";
 
 const STEPS = [
   { key: "name", prompt: "What's your name?", placeholder: "First name is fine" },
   { key: "email", prompt: "What's your email?", placeholder: "you@example.com" },
   { key: "date", prompt: "Pick a day.", custom: "date" as const },
-  { key: "time", prompt: "What time works?", placeholder: "" },
+  { key: "time", prompt: "What time works?", custom: "time" as const },
   { key: "place", prompt: "Where should we meet?", placeholder: "A cafe, a park, or surprise me" },
 ] as const;
 
@@ -19,7 +19,6 @@ type Status = "filling" | "review" | "submitting" | "sent" | "error";
 
 
 const INITIAL: FormData = { name: "", email: "", date: "", time: "", place: "" };
-const INPUT_TYPES: Partial<Record<StepKey, string>> = { email: "email", time: "time" };
 const FIELD_CLASS =
   "w-full border-b-2 border-gray-300 bg-transparent pb-2 text-base text-gray-800 outline-none transition-colors placeholder:text-gray-400 focus:border-brand-500";
 
@@ -28,6 +27,11 @@ function browserGmtOffset({ date, time }: FormData) {
   return -new Date(`${date}T${time || "12:00"}`).getTimezoneOffset();
 }
 
+/** Half-hour starts from 08:00 to 21:30, in the visitor's own timezone. */
+const TIME_SLOTS = Array.from({ length: 28 }, (_, i) => {
+  const hour = String(8 + Math.floor(i / 2)).padStart(2, "0");
+  return `${hour}:${i % 2 ? "30" : "00"}`;
+});
 const DAYS = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
 const MONTHS = [
   "January", "February", "March", "April", "May", "June",
@@ -78,6 +82,18 @@ function AnswerList({ steps, form, gmtOffset, onEdit }: { steps: readonly (typeo
       ))}
     </>
   );
+}
+
+/** The shared look of a day in the calendar and a slot in the time grid. */
+function choiceClass({ selected, highlighted, disabled }: { selected: boolean; highlighted?: boolean; disabled: boolean }) {
+  const look = selected
+    ? "bg-brand-500 font-bold text-brand-50"
+    : highlighted
+      ? "font-bold text-gray-800 hover:bg-gray-200"
+      : disabled
+        ? "text-gray-300"
+        : "text-gray-600 hover:bg-gray-200";
+  return `rounded py-1.5 text-sm transition-colors ${look}`;
 }
 
 function CalendarPicker({ value, onChange, onConfirm }: { value: string; onChange: (v: string) => void; onConfirm: () => void }) {
@@ -150,21 +166,44 @@ function CalendarPicker({ value, onChange, onConfirm }: { value: string; onChang
               type="button"
               disabled={isPast(day)}
               onClick={() => onChange(toStr(day))}
-              className={`rounded py-1.5 text-sm transition-colors ${
-                toStr(day) === value
-                  ? "bg-brand-500 font-bold text-brand-50"
-                  : toStr(day) === todayStr
-                    ? "font-bold text-gray-800 hover:bg-gray-200"
-                    : isPast(day)
-                      ? "text-gray-300"
-                      : "text-gray-600 hover:bg-gray-200"
-              }`}
+              className={choiceClass({
+                selected: toStr(day) === value,
+                highlighted: toStr(day) === todayStr,
+                disabled: isPast(day),
+              })}
             >
               {day}
             </button>
           ),
         )}
       </div>
+    </div>
+  );
+}
+
+function TimePicker({ value, isPast, onChange }: { value: string; isPast: (time: string) => boolean; onChange: (v: string) => void }) {
+  if (TIME_SLOTS.every(isPast)) {
+    return <p className="text-sm text-gray-500">No times left on this day. Pick another day above.</p>;
+  }
+
+  return (
+    <div className="grid w-full max-w-[320px] grid-cols-4 gap-1">
+      {TIME_SLOTS.map((time) => {
+        const disabled = isPast(time);
+        const selected = time === value && !disabled;
+        return (
+          <button
+            key={time}
+            type="button"
+            disabled={disabled}
+            aria-pressed={selected}
+            onClick={() => onChange(time)}
+            className={choiceClass({ selected, disabled })}
+          >
+            {time}
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -196,11 +235,11 @@ export function CoffeeForm() {
     inputRef.current?.focus();
   }, [step, status]);
 
-  // The answers above push the current step down, and picking a date adds a
-  // button below it, so keep the step visible inside the scrolling dialog.
+  // The answers above push the current step down, and picking a date or time adds
+  // a button below it, and a new timezone adds a line, so keep the step visible in the dialog.
   useEffect(() => {
     stepRef.current?.scrollIntoView({ block: "nearest" });
-  }, [step, status, form.date]);
+  }, [step, status, form.date, form.time, gmtOffset]);
 
   function update(key: StepKey, value: string) {
     setForm((prev) => ({ ...prev, [key]: value }));
@@ -284,8 +323,9 @@ export function CoffeeForm() {
   }
 
   const current = STEPS[step];
-  const isDate = "custom" in current;
-  const home = form.time ? homeTime(form, gmtOffset) : null;
+  const isPast = (time: string) => toInstant({ date: form.date, time, gmtOffset }) < new Date();
+  const timeChosen = form.time !== "" && !isPast(form.time);
+  const home = timeChosen ? homeTime(form, gmtOffset) : null;
 
   return (
     <div className="flex w-full flex-col gap-6">
@@ -294,21 +334,12 @@ export function CoffeeForm() {
       <div ref={stepRef} className="flex scroll-mb-6 flex-col gap-3">
         <p className="text-base text-gray-600">{current.prompt}</p>
 
-        {isDate ? (
-          <div className="flex flex-col gap-3">
-            <CalendarPicker value={form.date} onChange={(v) => update("date", v)} onConfirm={advance} />
-            {form.date && (
-              <Button onClick={advance} className="self-start">
-                {formatDate(form.date)} &rarr;
-              </Button>
-            )}
-          </div>
-        ) : (
+        {!("custom" in current) ? (
           <div className="flex items-end gap-3">
             <div className="min-w-0 flex-1">
               <input
                 ref={inputRef}
-                type={INPUT_TYPES[current.key] ?? "text"}
+                type={current.key === "email" ? "email" : "text"}
                 aria-label={current.prompt}
                 placeholder={current.placeholder}
                 value={form[current.key]}
@@ -321,9 +352,27 @@ export function CoffeeForm() {
               {step < STEPS.length - 1 ? "next" : "review"} &rarr;
             </Button>
           </div>
+        ) : current.custom === "date" ? (
+          <div className="flex flex-col gap-3">
+            <CalendarPicker value={form.date} onChange={(v) => update("date", v)} onConfirm={advance} />
+            {form.date && (
+              <Button onClick={advance} className="self-start">
+                {formatDate(form.date)} &rarr;
+              </Button>
+            )}
+          </div>
+        ) : (
+          <div className="flex flex-col gap-4">
+            <TimePicker value={form.time} isPast={isPast} onChange={(v) => update("time", v)} />
+            <TimeZoneSelect value={gmtOffset} onChange={setChosenGmtOffset} />
+            {home && <p className="text-sm text-gray-500">That is {home}.</p>}
+            {timeChosen && (
+              <Button onClick={advance} className="self-start">
+                {form.time} &rarr;
+              </Button>
+            )}
+          </div>
         )}
-        {current.key === "time" && <TimeZoneSelect value={gmtOffset} onChange={setChosenGmtOffset} />}
-        {current.key === "time" && home && <p className="text-sm text-gray-500">That is {home}.</p>}
       </div>
 
       <p className="text-xs text-gray-400">{step + 1} / {STEPS.length}</p>

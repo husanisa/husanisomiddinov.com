@@ -224,8 +224,8 @@ export const bioMilestones: BioMilestone[] = [
         everything. I made the sales calls, ran the customer interviews, looked
         after the social media page, taught a bit myself, and pushed a few
         commits to GitHub to get the website running. Nobody wrote a memo about
-        any of it. At its best Agora made about 5k USD a month, and in early
-        2026 I sold it to a{" "}
+        any of it. Agora was making about 10k USD a month when, in early 2026, I
+        sold it to a{" "}
         <a
           href="https://satashkent.uz/"
           target="_blank"

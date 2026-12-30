@@ -7,17 +7,6 @@ import { EMAIL_PATTERN } from "@/lib/validation";
 const STEPS = [
   { key: "name", prompt: "What's your name?", placeholder: "First name is fine" },
   { key: "email", prompt: "What's your email?", placeholder: "you@example.com" },
-  {
-    key: "about",
-    prompt: "Tell me something interesting about yourself.",
-    placeholder: "What you build, what you care about, what you can't shut up about",
-    multiline: true,
-  },
-  {
-    key: "topic",
-    prompt: "What should we talk about?",
-    placeholder: "A question, a project, a half-baked theory",
-  },
   { key: "date", prompt: "Pick a day.", custom: "date" as const },
   { key: "time", prompt: "What time works?", placeholder: "e.g. 3pm, 14:00, morning" },
   { key: "place", prompt: "Where should we meet?", placeholder: "A cafe, a park, or surprise me" },
@@ -27,7 +16,7 @@ type StepKey = (typeof STEPS)[number]["key"];
 type FormData = Record<StepKey, string>;
 type Status = "filling" | "review" | "submitting" | "sent" | "error";
 
-const INITIAL: FormData = { name: "", email: "", about: "", topic: "", date: "", time: "", place: "" };
+const INITIAL: FormData = { name: "", email: "", date: "", time: "", place: "" };
 const DAYS = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
 const MONTHS = [
   "January", "February", "March", "April", "May", "June",
@@ -158,7 +147,7 @@ export function CoffeeForm() {
   const [form, setForm] = useState<FormData>(INITIAL);
   const [step, setStep] = useState(0);
   const [status, setStatus] = useState<Status>("filling");
-  const inputRef = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
 
   const stepRef = useRef<HTMLDivElement>(null);
 
@@ -274,27 +263,15 @@ export function CoffeeForm() {
         ) : (
           <div className="flex items-end gap-3">
             <div className="min-w-0 flex-1">
-              {"multiline" in current ? (
-                <textarea
-                  ref={(el) => { inputRef.current = el; }}
-                  rows={3}
-                  placeholder={current.placeholder}
-                  value={form[current.key]}
-                  onChange={(e) => update(current.key, e.target.value)}
-                  onKeyDown={handleKey}
-                  className="w-full resize-none border-b-2 border-gray-300 bg-transparent pb-2 text-base text-gray-800 outline-none transition-colors placeholder:text-gray-400 focus:border-brand-500"
-                />
-              ) : (
-                <input
-                  ref={(el) => { inputRef.current = el; }}
-                  type={current.key === "email" ? "email" : "text"}
-                  placeholder={current.placeholder}
-                  value={form[current.key]}
-                  onChange={(e) => update(current.key, e.target.value)}
-                  onKeyDown={handleKey}
-                  className="w-full border-b-2 border-gray-300 bg-transparent pb-2 text-base text-gray-800 outline-none transition-colors placeholder:text-gray-400 focus:border-brand-500"
-                />
-              )}
+              <input
+                ref={inputRef}
+                type={current.key === "email" ? "email" : "text"}
+                placeholder={current.placeholder}
+                value={form[current.key]}
+                onChange={(e) => update(current.key, e.target.value)}
+                onKeyDown={handleKey}
+                className="w-full border-b-2 border-gray-300 bg-transparent pb-2 text-base text-gray-800 outline-none transition-colors placeholder:text-gray-400 focus:border-brand-500"
+              />
             </div>
             <Button size="sm" onClick={advance} disabled={!isValid(current.key, form[current.key])} className="shrink-0">
               {step < STEPS.length - 1 ? "next" : "review"} &rarr;

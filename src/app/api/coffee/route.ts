@@ -1,12 +1,11 @@
 import { NextResponse } from "next/server";
 import { EMAIL_PATTERN } from "@/lib/validation";
 
-const FIELDS = ["name", "email", "about", "topic", "date", "time", "place"] as const;
+const FIELDS = ["name", "email", "date", "time", "place"] as const;
 
 type Fields = Record<(typeof FIELDS)[number], string>;
 
-const MAX_LENGTH = { about: 1000, topic: 500 } as const;
-const DEFAULT_MAX_LENGTH = 200;
+const MAX_LENGTH = 200;
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 function parseFields(body: unknown): Fields | null {
@@ -16,8 +15,7 @@ function parseFields(body: unknown): Fields | null {
     const value = (body as Record<string, unknown>)[key];
     if (typeof value !== "string") return null;
     const trimmed = value.trim();
-    const max = key === "about" || key === "topic" ? MAX_LENGTH[key] : DEFAULT_MAX_LENGTH;
-    if (!trimmed || trimmed.length > max) return null;
+    if (!trimmed || trimmed.length > MAX_LENGTH) return null;
     fields[key] = trimmed;
   }
   const validDate = DATE_PATTERN.test(fields.date) && !Number.isNaN(new Date(fields.date).getTime());
@@ -40,7 +38,6 @@ function calendarUrl(f: Fields) {
     action: "TEMPLATE",
     text: `Coffee chat with ${f.name}`,
     dates: `${at(hour)}/${at(Math.min(hour + 1, 23))}`,
-    details: `Topic: ${f.topic}`,
     location: f.place,
     add: f.email,
   });
@@ -74,8 +71,6 @@ export async function POST(request: Request) {
     "",
     `Name: ${f.name}`,
     `Email: ${f.email}`,
-    `About: ${f.about}`,
-    `Topic: ${f.topic}`,
     `Date: ${date}`,
     `Time: ${f.time}`,
     `Place: ${f.place}`,

@@ -1,22 +1,32 @@
 "use client";
 
-import { useRef, useState, useEffect, type KeyboardEvent } from "react";
+import { useRef, useState, useEffect, useMemo, type KeyboardEvent } from "react";
 import { Button } from "./Button";
 import { EMAIL_PATTERN } from "@/lib/validation";
+import { HOME_TIME_ZONE, formatInstant, formatOffset, listTimeZones, toInstant } from "@/lib/timezone";
 
 const STEPS = [
   { key: "name", prompt: "What's your name?", placeholder: "First name is fine" },
   { key: "email", prompt: "What's your email?", placeholder: "you@example.com" },
   { key: "date", prompt: "Pick a day.", custom: "date" as const },
-  { key: "time", prompt: "What time works?", placeholder: "e.g. 3pm, 14:00, morning" },
+  { key: "time", prompt: "What time works?", placeholder: "" },
   { key: "place", prompt: "Where should we meet?", placeholder: "A cafe, a park, or surprise me" },
 ] as const;
 
 type StepKey = (typeof STEPS)[number]["key"];
-type FormData = Record<StepKey, string>;
+type FormData = Record<StepKey | "timeZone", string>;
 type Status = "filling" | "review" | "submitting" | "sent" | "error";
 
-const INITIAL: FormData = { name: "", email: "", date: "", time: "", place: "" };
+
+const INPUT_TYPES: Partial<Record<StepKey, string>> = { email: "email", time: "time" };
+const FIELD_CLASS =
+  "w-full border-b-2 border-gray-300 bg-transparent pb-2 text-base text-gray-800 outline-none transition-colors placeholder:text-gray-400 focus:border-brand-500";
+
+function emptyForm(): FormData {
+  const { timeZone } = Intl.DateTimeFormat().resolvedOptions();
+  return { name: "", email: "", date: "", time: "", place: "", timeZone };
+}
+
 const DAYS = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
 const MONTHS = [
   "January", "February", "March", "April", "May", "June",
@@ -34,6 +44,18 @@ function formatDate(v: string) {
   return d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
 }
 
+/** The chosen time in Husan's timezone. The day is included because it can differ from the visitor's. */
+function homeTime(form: FormData) {
+  return `${formatInstant(toInstant(form), HOME_TIME_ZONE.id)} in ${HOME_TIME_ZONE.city}`;
+}
+
+function formatAnswer(key: StepKey, form: FormData) {
+  if (key === "date") return formatDate(form.date);
+  if (key !== "time" || !form.time) return form[key];
+  const local = `${form.time} ${formatOffset(toInstant(form), form.timeZone)}`;
+  return form.timeZone === HOME_TIME_ZONE.id ? local : `${local} (${homeTime(form)})`;
+}
+
 function AnswerList({ steps, form, onEdit }: { steps: readonly (typeof STEPS)[number][]; form: FormData; onEdit: (i: number) => void }) {
   return (
     <>
@@ -46,7 +68,7 @@ function AnswerList({ steps, form, onEdit }: { steps: readonly (typeof STEPS)[nu
         >
           <p className="text-sm text-gray-400">{s.prompt}</p>
           <p className="text-base text-gray-800 transition-colors group-hover:text-brand-500">
-            {s.key === "date" ? formatDate(form[s.key]) : form[s.key]}
+            {formatAnswer(s.key, form)}
           </p>
         </button>
       ))}
@@ -143,8 +165,30 @@ function CalendarPicker({ value, onChange, onConfirm }: { value: string; onChang
   );
 }
 
+function TimeZoneSelect({ form, onChange }: { form: FormData; onChange: (v: string) => void }) {
+  const { date, timeZone } = form;
+  // Offsets shift with daylight saving, so label them as of the chosen day.
+  const options = useMemo(() => listTimeZones(new Date(`${date}T12:00:00Z`), timeZone), [date, timeZone]);
+
+  return (
+    <div className="flex flex-col gap-3">
+      <label className="flex flex-col gap-1">
+        <span className="text-sm text-gray-500">Your timezone</span>
+        <select value={timeZone} onChange={(e) => onChange(e.target.value)} className={FIELD_CLASS}>
+          {options.map(({ id, label }) => (
+            <option key={id} value={id}>{label}</option>
+          ))}
+        </select>
+      </label>
+      {form.time && timeZone !== HOME_TIME_ZONE.id && (
+        <p className="text-sm text-gray-500">That is {homeTime(form)}.</p>
+      )}
+    </div>
+  );
+}
+
 export function CoffeeForm() {
-  const [form, setForm] = useState<FormData>(INITIAL);
+  const [form, setForm] = useState<FormData>(emptyForm);
   const [step, setStep] = useState(0);
   const [status, setStatus] = useState<Status>("filling");
   const inputRef = useRef<HTMLInputElement>(null);
@@ -161,7 +205,7 @@ export function CoffeeForm() {
     stepRef.current?.scrollIntoView({ block: "nearest" });
   }, [step, status, form.date]);
 
-  function update(key: StepKey, value: string) {
+  function update(key: keyof FormData, value: string) {
     setForm((prev) => ({ ...prev, [key]: value }));
   }
 
@@ -196,7 +240,7 @@ export function CoffeeForm() {
   }
 
   function reset() {
-    setForm(INITIAL);
+    setForm(emptyForm());
     setStep(0);
     setStatus("filling");
   }
@@ -265,12 +309,13 @@ export function CoffeeForm() {
             <div className="min-w-0 flex-1">
               <input
                 ref={inputRef}
-                type={current.key === "email" ? "email" : "text"}
+                type={INPUT_TYPES[current.key] ?? "text"}
+                aria-label={current.prompt}
                 placeholder={current.placeholder}
                 value={form[current.key]}
                 onChange={(e) => update(current.key, e.target.value)}
                 onKeyDown={handleKey}
-                className="w-full border-b-2 border-gray-300 bg-transparent pb-2 text-base text-gray-800 outline-none transition-colors placeholder:text-gray-400 focus:border-brand-500"
+                className={FIELD_CLASS}
               />
             </div>
             <Button size="sm" onClick={advance} disabled={!isValid(current.key, form[current.key])} className="shrink-0">
@@ -278,6 +323,7 @@ export function CoffeeForm() {
             </Button>
           </div>
         )}
+        {current.key === "time" && <TimeZoneSelect form={form} onChange={(v) => update("timeZone", v)} />}
       </div>
 
       <p className="text-xs text-gray-400">{step + 1} / {STEPS.length}</p>

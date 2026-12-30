@@ -1,12 +1,15 @@
 import { NextResponse } from "next/server";
 import { EMAIL_PATTERN } from "@/lib/validation";
+import { HOME_TIME_ZONE, formatInstant, formatOffset, isTimeZone, toInstant } from "@/lib/timezone";
 
-const FIELDS = ["name", "email", "date", "time", "place"] as const;
+const FIELDS = ["name", "email", "date", "time", "timeZone", "place"] as const;
 
 type Fields = Record<(typeof FIELDS)[number], string>;
 
 const MAX_LENGTH = 200;
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
+const CHAT_LENGTH_MS = 60 * 60 * 1000;
 
 function parseFields(body: unknown): Fields | null {
   if (typeof body !== "object" || body === null) return null;
@@ -19,25 +22,20 @@ function parseFields(body: unknown): Fields | null {
     fields[key] = trimmed;
   }
   const validDate = DATE_PATTERN.test(fields.date) && !Number.isNaN(new Date(fields.date).getTime());
-  return validDate && EMAIL_PATTERN.test(fields.email) ? fields : null;
+  const valid =
+    validDate && TIME_PATTERN.test(fields.time) && isTimeZone(fields.timeZone) && EMAIL_PATTERN.test(fields.email);
+  return valid ? fields : null;
 }
 
-function parseHour(raw: string): number {
-  const match = raw.toLowerCase().trim().match(/^(\d{1,2})(?::\d{2})?\s*(am|pm)?$/);
-  if (!match) return 15;
-  const h = parseInt(match[1], 10) % 12;
-  return match[2] === "pm" || (!match[2] && parseInt(match[1], 10) >= 12) ? h + 12 : h;
-}
-
-function calendarUrl(f: Fields) {
-  const day = f.date.replace(/-/g, "");
-  const hour = parseHour(f.time);
-  const at = (h: number) => `${day}T${String(h).padStart(2, "0")}0000`;
+function calendarUrl(f: Fields, start: Date) {
+  // UTC timestamps like 20261231T140000Z, which Calendar shows in its owner's timezone.
+  const stamp = (d: Date) => d.toISOString().replace(/[-:]|\.\d{3}/g, "");
+  const end = new Date(start.getTime() + CHAT_LENGTH_MS);
 
   const params = new URLSearchParams({
     action: "TEMPLATE",
     text: `Coffee chat with ${f.name}`,
-    dates: `${at(hour)}/${at(Math.min(hour + 1, 23))}`,
+    dates: `${stamp(start)}/${stamp(end)}`,
     location: f.place,
     add: f.email,
   });
@@ -60,19 +58,16 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Server misconfigured" }, { status: 500 });
   }
 
-  const date = new Date(`${f.date}T00:00:00`).toLocaleDateString("en-GB", {
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-  });
+  const start = toInstant(f);
+  const theirTime = `${formatInstant(start, f.timeZone)} (${formatOffset(start, f.timeZone)}, ${f.timeZone})`;
 
   const text = [
     "☕ New coffee chat request",
     "",
     `Name: ${f.name}`,
     `Email: ${f.email}`,
-    `Date: ${date}`,
-    `Time: ${f.time}`,
+    `${HOME_TIME_ZONE.city} time: ${formatInstant(start, HOME_TIME_ZONE.id)}`,
+    `Their time: ${theirTime}`,
     `Place: ${f.place}`,
   ].join("\n");
 
@@ -83,7 +78,7 @@ export async function POST(request: Request) {
       chat_id: chatId,
       text,
       reply_markup: {
-        inline_keyboard: [[{ text: "📅 Create Calendar Event", url: calendarUrl(f) }]],
+        inline_keyboard: [[{ text: "📅 Create Calendar Event", url: calendarUrl(f, start) }]],
       },
     }),
   });

@@ -1,9 +1,9 @@
 "use client";
 
-import { useRef, useState, useEffect, useMemo, type KeyboardEvent } from "react";
+import { useRef, useState, useEffect, type KeyboardEvent } from "react";
 import { Button } from "./Button";
 import { EMAIL_PATTERN } from "@/lib/validation";
-import { HOME_TIME_ZONE, formatInstant, formatOffset, listTimeZones, toInstant } from "@/lib/timezone";
+import { GMT_OFFSETS, HOME_TIME_ZONE, formatHomeTime, formatLocalTime, formatOffset } from "@/lib/timezone";
 
 const STEPS = [
   { key: "name", prompt: "What's your name?", placeholder: "First name is fine" },
@@ -14,17 +14,18 @@ const STEPS = [
 ] as const;
 
 type StepKey = (typeof STEPS)[number]["key"];
-type FormData = Record<StepKey | "timeZone", string>;
+type FormData = Record<StepKey, string>;
 type Status = "filling" | "review" | "submitting" | "sent" | "error";
 
 
+const INITIAL: FormData = { name: "", email: "", date: "", time: "", place: "" };
 const INPUT_TYPES: Partial<Record<StepKey, string>> = { email: "email", time: "time" };
 const FIELD_CLASS =
   "w-full border-b-2 border-gray-300 bg-transparent pb-2 text-base text-gray-800 outline-none transition-colors placeholder:text-gray-400 focus:border-brand-500";
 
-function emptyForm(): FormData {
-  const { timeZone } = Intl.DateTimeFormat().resolvedOptions();
-  return { name: "", email: "", date: "", time: "", place: "", timeZone };
+/** The browser's GMT offset in minutes on the chosen day, since daylight saving can shift it. NaN until a day is chosen. */
+function browserGmtOffset({ date, time }: FormData) {
+  return -new Date(`${date}T${time || "12:00"}`).getTimezoneOffset();
 }
 
 const DAYS = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
@@ -44,19 +45,22 @@ function formatDate(v: string) {
   return d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
 }
 
-/** The chosen time in Husan's timezone. The day is included because it can differ from the visitor's. */
-function homeTime(form: FormData) {
-  return `${formatInstant(toInstant(form), HOME_TIME_ZONE.id)} in ${HOME_TIME_ZONE.city}`;
+/** The chosen time in Husan's timezone, or null when it reads the same as the visitor's. */
+function homeTime(form: FormData, gmtOffset: number) {
+  const local = { date: form.date, time: form.time, gmtOffset };
+  const home = formatHomeTime(local);
+  return home === formatLocalTime(local) ? null : `${home} in ${HOME_TIME_ZONE.city}`;
 }
 
-function formatAnswer(key: StepKey, form: FormData) {
+function formatAnswer(key: StepKey, form: FormData, gmtOffset: number) {
   if (key === "date") return formatDate(form.date);
   if (key !== "time" || !form.time) return form[key];
-  const local = `${form.time} ${formatOffset(toInstant(form), form.timeZone)}`;
-  return form.timeZone === HOME_TIME_ZONE.id ? local : `${local} (${homeTime(form)})`;
+  const local = `${form.time} ${formatOffset(gmtOffset)}`;
+  const home = homeTime(form, gmtOffset);
+  return home ? `${local} (${home})` : local;
 }
 
-function AnswerList({ steps, form, onEdit }: { steps: readonly (typeof STEPS)[number][]; form: FormData; onEdit: (i: number) => void }) {
+function AnswerList({ steps, form, gmtOffset, onEdit }: { steps: readonly (typeof STEPS)[number][]; form: FormData; gmtOffset: number; onEdit: (i: number) => void }) {
   return (
     <>
       {steps.map((s, i) => (
@@ -68,7 +72,7 @@ function AnswerList({ steps, form, onEdit }: { steps: readonly (typeof STEPS)[nu
         >
           <p className="text-sm text-gray-400">{s.prompt}</p>
           <p className="text-base text-gray-800 transition-colors group-hover:text-brand-500">
-            {formatAnswer(s.key, form)}
+            {formatAnswer(s.key, form, gmtOffset)}
           </p>
         </button>
       ))}
@@ -165,30 +169,23 @@ function CalendarPicker({ value, onChange, onConfirm }: { value: string; onChang
   );
 }
 
-function TimeZoneSelect({ form, onChange }: { form: FormData; onChange: (v: string) => void }) {
-  const { date, timeZone } = form;
-  // Offsets shift with daylight saving, so label them as of the chosen day.
-  const options = useMemo(() => listTimeZones(new Date(`${date}T12:00:00Z`), timeZone), [date, timeZone]);
-
+function TimeZoneSelect({ value, onChange }: { value: number; onChange: (v: number) => void }) {
   return (
-    <div className="flex flex-col gap-3">
-      <label className="flex flex-col gap-1">
-        <span className="text-sm text-gray-500">Your timezone</span>
-        <select value={timeZone} onChange={(e) => onChange(e.target.value)} className={FIELD_CLASS}>
-          {options.map(({ id, label }) => (
-            <option key={id} value={id}>{label}</option>
-          ))}
-        </select>
-      </label>
-      {form.time && timeZone !== HOME_TIME_ZONE.id && (
-        <p className="text-sm text-gray-500">That is {homeTime(form)}.</p>
-      )}
-    </div>
+    <label className="flex flex-col gap-1">
+      <span className="text-sm text-gray-500">Your timezone</span>
+      <select value={value} onChange={(e) => onChange(Number(e.target.value))} className={FIELD_CLASS}>
+        {GMT_OFFSETS.map((offset) => (
+          <option key={offset} value={offset}>{formatOffset(offset)}</option>
+        ))}
+      </select>
+    </label>
   );
 }
 
 export function CoffeeForm() {
-  const [form, setForm] = useState<FormData>(emptyForm);
+  const [form, setForm] = useState<FormData>(INITIAL);
+  const [chosenGmtOffset, setChosenGmtOffset] = useState<number | null>(null);
+  const gmtOffset = chosenGmtOffset ?? browserGmtOffset(form);
   const [step, setStep] = useState(0);
   const [status, setStatus] = useState<Status>("filling");
   const inputRef = useRef<HTMLInputElement>(null);
@@ -205,7 +202,7 @@ export function CoffeeForm() {
     stepRef.current?.scrollIntoView({ block: "nearest" });
   }, [step, status, form.date]);
 
-  function update(key: keyof FormData, value: string) {
+  function update(key: StepKey, value: string) {
     setForm((prev) => ({ ...prev, [key]: value }));
   }
 
@@ -230,7 +227,7 @@ export function CoffeeForm() {
       const res = await fetch("/api/coffee", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(form),
+        body: JSON.stringify({ ...form, gmtOffset }),
       });
       if (!res.ok) throw new Error();
       setStatus("sent");
@@ -240,7 +237,8 @@ export function CoffeeForm() {
   }
 
   function reset() {
-    setForm(emptyForm());
+    setForm(INITIAL);
+    setChosenGmtOffset(null);
     setStep(0);
     setStatus("filling");
   }
@@ -267,7 +265,7 @@ export function CoffeeForm() {
   if (status === "review" || status === "submitting" || status === "error") {
     return (
       <div className="flex w-full flex-col gap-4">
-        <AnswerList steps={STEPS} form={form} onEdit={editStep} />
+        <AnswerList steps={STEPS} form={form} gmtOffset={gmtOffset} onEdit={editStep} />
 
         {status === "error" && (
           <p className="text-sm text-red-600">Something went wrong. Try again.</p>
@@ -287,10 +285,11 @@ export function CoffeeForm() {
 
   const current = STEPS[step];
   const isDate = "custom" in current;
+  const home = form.time ? homeTime(form, gmtOffset) : null;
 
   return (
     <div className="flex w-full flex-col gap-6">
-      <AnswerList steps={STEPS.slice(0, step)} form={form} onEdit={editStep} />
+      <AnswerList steps={STEPS.slice(0, step)} form={form} gmtOffset={gmtOffset} onEdit={editStep} />
 
       <div ref={stepRef} className="flex scroll-mb-6 flex-col gap-3">
         <p className="text-base text-gray-600">{current.prompt}</p>
@@ -323,7 +322,8 @@ export function CoffeeForm() {
             </Button>
           </div>
         )}
-        {current.key === "time" && <TimeZoneSelect form={form} onChange={(v) => update("timeZone", v)} />}
+        {current.key === "time" && <TimeZoneSelect value={gmtOffset} onChange={setChosenGmtOffset} />}
+        {current.key === "time" && home && <p className="text-sm text-gray-500">That is {home}.</p>}
       </div>
 
       <p className="text-xs text-gray-400">{step + 1} / {STEPS.length}</p>

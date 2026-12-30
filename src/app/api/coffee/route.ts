@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
 import { EMAIL_PATTERN } from "@/lib/validation";
-import { HOME_TIME_ZONE, formatInstant, formatOffset, isTimeZone, toInstant } from "@/lib/timezone";
+import { GMT_OFFSETS, HOME_TIME_ZONE, formatHomeTime, formatLocalTime, formatOffset, toInstant } from "@/lib/timezone";
 
-const FIELDS = ["name", "email", "date", "time", "timeZone", "place"] as const;
+const FIELDS = ["name", "email", "date", "time", "place"] as const;
 
-type Fields = Record<(typeof FIELDS)[number], string>;
+type Fields = Record<(typeof FIELDS)[number], string> & { gmtOffset: number };
 
 const MAX_LENGTH = 200;
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
@@ -21,13 +21,16 @@ function parseFields(body: unknown): Fields | null {
     if (!trimmed || trimmed.length > MAX_LENGTH) return null;
     fields[key] = trimmed;
   }
+  const { gmtOffset } = body as Record<string, unknown>;
+  if (typeof gmtOffset !== "number" || !GMT_OFFSETS.includes(gmtOffset)) return null;
+  fields.gmtOffset = gmtOffset;
   const validDate = DATE_PATTERN.test(fields.date) && !Number.isNaN(new Date(fields.date).getTime());
-  const valid =
-    validDate && TIME_PATTERN.test(fields.time) && isTimeZone(fields.timeZone) && EMAIL_PATTERN.test(fields.email);
+  const valid = validDate && TIME_PATTERN.test(fields.time) && EMAIL_PATTERN.test(fields.email);
   return valid ? fields : null;
 }
 
-function calendarUrl(f: Fields, start: Date) {
+function calendarUrl(f: Fields) {
+  const start = toInstant(f);
   // UTC timestamps like 20261231T140000Z, which Calendar shows in its owner's timezone.
   const stamp = (d: Date) => d.toISOString().replace(/[-:]|\.\d{3}/g, "");
   const end = new Date(start.getTime() + CHAT_LENGTH_MS);
@@ -58,16 +61,13 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Server misconfigured" }, { status: 500 });
   }
 
-  const start = toInstant(f);
-  const theirTime = `${formatInstant(start, f.timeZone)} (${formatOffset(start, f.timeZone)}, ${f.timeZone})`;
-
   const text = [
     "☕ New coffee chat request",
     "",
     `Name: ${f.name}`,
     `Email: ${f.email}`,
-    `${HOME_TIME_ZONE.city} time: ${formatInstant(start, HOME_TIME_ZONE.id)}`,
-    `Their time: ${theirTime}`,
+    `${HOME_TIME_ZONE.city} time: ${formatHomeTime(f)}`,
+    `Their time: ${formatLocalTime(f)} (${formatOffset(f.gmtOffset)})`,
     `Place: ${f.place}`,
   ].join("\n");
 
@@ -78,7 +78,7 @@ export async function POST(request: Request) {
       chat_id: chatId,
       text,
       reply_markup: {
-        inline_keyboard: [[{ text: "📅 Create Calendar Event", url: calendarUrl(f, start) }]],
+        inline_keyboard: [[{ text: "📅 Create Calendar Event", url: calendarUrl(f) }]],
       },
     }),
   });

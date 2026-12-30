@@ -1,10 +1,5 @@
 [
   {
-    "name": "Arsenal",
-    "description": "My digital armor",
-    "url": "/arsenal"
-  },
-  {
     "name": "Heuristics",
     "description": "Nineteen rules I live by",
     "url": "/heuristics"

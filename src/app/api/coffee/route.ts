@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { buildInvite, googleCalendarUrl } from "@/lib/calendar-event";
+import { googleCalendarUrl } from "@/lib/calendar-event";
 import { EMAIL_PATTERN } from "@/lib/validation";
 import { GMT_OFFSETS, HOME_TIME_ZONE, formatHomeTime, formatLocalTime, formatOffset, toInstant } from "@/lib/timezone";
 
@@ -20,7 +20,7 @@ function parseFields(body: unknown): Fields | null {
   for (const key of FIELDS) {
     const value = (body as Record<string, unknown>)[key];
     if (typeof value !== "string") return null;
-    // Every field is a single line, so no value can add lines to the email or the invite.
+    // Every field is a single line, so no value can add lines to the email.
     const trimmed = value.replace(/[\s\p{Cc}]+/gu, " ").trim();
     if (!trimmed || trimmed.length > MAX_LENGTH) return null;
     fields[key] = trimmed;
@@ -31,6 +31,10 @@ function parseFields(body: unknown): Fields | null {
   const validDate = DATE_PATTERN.test(fields.date) && !Number.isNaN(new Date(fields.date).getTime());
   const valid = validDate && TIME_PATTERN.test(fields.time) && EMAIL_PATTERN.test(fields.email);
   return valid ? fields : null;
+}
+
+function escapeHtml(value: string) {
+  return value.replace(/[&<>"]/g, (char) => `&#${char.charCodeAt(0)};`);
 }
 
 export async function POST(request: Request) {
@@ -49,25 +53,28 @@ export async function POST(request: Request) {
   }
 
   const start = toInstant(f);
-  const event = {
+  const acceptUrl = googleCalendarUrl({
     title: `Coffee chat with ${f.name}`,
     start,
     end: new Date(start.getTime() + CHAT_LENGTH_MS),
     location: f.place,
-    guest: { name: f.name, email: f.email },
-  };
+    guestEmail: f.email,
+  });
 
-  const text = [
-    `${f.name} would like to have a coffee chat with you.`,
-    "",
+  const intro = `${f.name} would like to have a coffee chat with you.`;
+  const details = [
     `${HOME_TIME_ZONE.city} time: ${formatHomeTime(f)}`,
     `Their time: ${formatLocalTime(f)} (${formatOffset(f.gmtOffset)})`,
     `Place: ${f.place}`,
     `Email: ${f.email}`,
-    "",
-    "Accept the invitation to add it to your calendar. If you don't see the buttons, use this link:",
-    googleCalendarUrl(event),
-  ].join("\n");
+  ];
+  const text = [intro, "", ...details, "", "Accept and add to Google Calendar:", acceptUrl].join("\n");
+  const html = [
+    `<p>${escapeHtml(intro)}</p>`,
+    `<p>${details.map(escapeHtml).join("<br>")}</p>`,
+    `<p><a href="${escapeHtml(acceptUrl)}">Accept and add to Google Calendar</a></p>`,
+    "<p>Press Save there to send the invitation with the Google Meet link. To decline, reply to this email.</p>",
+  ].join("");
 
   const res = await fetch("https://api.resend.com/emails", {
     method: "POST",
@@ -78,13 +85,7 @@ export async function POST(request: Request) {
       reply_to: f.email,
       subject: `Coffee chat request: ${f.name}, ${formatHomeTime(f)}`,
       text,
-      attachments: [
-        {
-          filename: "invite.ics",
-          content: Buffer.from(buildInvite(event, inbox)).toString("base64"),
-          content_type: "text/calendar; charset=utf-8; method=REQUEST",
-        },
-      ],
+      html,
     }),
   });
 

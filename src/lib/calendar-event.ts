@@ -1,4 +1,4 @@
-export interface CalendarEvent {
+interface CalendarEvent {
   title: string;
   start: Date;
   end: Date;

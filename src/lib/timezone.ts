@@ -9,7 +9,7 @@ const PARTIAL_HOURS = [-9.5, -3.5, -2.5, 3.5, 4.5, 5.5, 5.75, 6.5, 8.75, 9.5, 10
 export const GMT_OFFSETS = [...WHOLE_HOURS, ...PARTIAL_HOURS].sort((a, b) => a - b).map((hours) => hours * 60);
 
 /** A wall-clock moment: `date` is YYYY-MM-DD, `time` is 24-hour HH:MM, `gmtOffset` is in minutes. */
-export interface LocalDateTime {
+interface LocalDateTime {
   date: string;
   time: string;
   gmtOffset: number;

@@ -8,15 +8,14 @@ import { GMT_OFFSETS, HOME_TIME_ZONE, formatHomeTime, formatLocalTime, formatOff
 const STEPS = [
   { key: "name", prompt: "What's your name?", placeholder: "First name is fine" },
   { key: "email", prompt: "What's your email?", placeholder: "you@example.com" },
-  { key: "date", prompt: "Pick a day.", custom: "date" as const },
-  { key: "time", prompt: "What time works?", custom: "time" as const },
+  { key: "date", prompt: "Pick a day." },
+  { key: "time", prompt: "What time works?" },
   { key: "place", prompt: "Where should we meet?", placeholder: "A cafe, a park, or surprise me" },
 ] as const;
 
 type StepKey = (typeof STEPS)[number]["key"];
 type FormData = Record<StepKey, string>;
 type Status = "filling" | "review" | "submitting" | "sent" | "error";
-
 
 const INITIAL: FormData = { name: "", email: "", date: "", time: "", place: "" };
 const FIELD_CLASS =
@@ -334,7 +333,27 @@ export function CoffeeForm() {
       <div ref={stepRef} className="flex scroll-mb-6 flex-col gap-3">
         <p className="text-base text-gray-600">{current.prompt}</p>
 
-        {!("custom" in current) ? (
+        {current.key === "date" ? (
+          <div className="flex flex-col gap-3">
+            <CalendarPicker value={form.date} onChange={(v) => update("date", v)} onConfirm={advance} />
+            {form.date && (
+              <Button onClick={advance} className="self-start">
+                {formatDate(form.date)} &rarr;
+              </Button>
+            )}
+          </div>
+        ) : current.key === "time" ? (
+          <div className="flex flex-col gap-4">
+            <TimePicker value={form.time} isPast={isPast} onChange={(v) => update("time", v)} />
+            <TimeZoneSelect value={gmtOffset} onChange={setChosenGmtOffset} />
+            {home && <p className="text-sm text-gray-500">That is {home}.</p>}
+            {timeChosen && (
+              <Button onClick={advance} className="self-start">
+                {form.time} &rarr;
+              </Button>
+            )}
+          </div>
+        ) : (
           <div className="flex items-end gap-3">
             <div className="min-w-0 flex-1">
               <input
@@ -351,26 +370,6 @@ export function CoffeeForm() {
             <Button size="sm" onClick={advance} disabled={!isValid(current.key, form[current.key])} className="shrink-0">
               {step < STEPS.length - 1 ? "next" : "review"} &rarr;
             </Button>
-          </div>
-        ) : current.custom === "date" ? (
-          <div className="flex flex-col gap-3">
-            <CalendarPicker value={form.date} onChange={(v) => update("date", v)} onConfirm={advance} />
-            {form.date && (
-              <Button onClick={advance} className="self-start">
-                {formatDate(form.date)} &rarr;
-              </Button>
-            )}
-          </div>
-        ) : (
-          <div className="flex flex-col gap-4">
-            <TimePicker value={form.time} isPast={isPast} onChange={(v) => update("time", v)} />
-            <TimeZoneSelect value={gmtOffset} onChange={setChosenGmtOffset} />
-            {home && <p className="text-sm text-gray-500">That is {home}.</p>}
-            {timeChosen && (
-              <Button onClick={advance} className="self-start">
-                {form.time} &rarr;
-              </Button>
-            )}
           </div>
         )}
       </div>
